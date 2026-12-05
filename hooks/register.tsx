@@ -12,7 +12,7 @@ import { configureMouth, hush, onReply } from './mouth'
 import { narrateToolCall } from './narration'
 import { withPersona } from './persona'
 import { configureWake, startWake } from './wake'
-import { PANE, onJarvisCommand, renderHud, startHud } from './hud'
+import { PANE, onJarvisCommand, onSurfaceAttach, renderHud, startHud } from './hud'
 import {
   onAgentEnd,
   onAgentStart,
@@ -43,6 +43,12 @@ export const register: Register = (on, options) => {
     await startEyes($)
     await startBrain($)
     return next(e)
+  })
+
+  on('session.attach', async ($, e, next) => {
+    const joined = await next(e)
+    await onSurfaceAttach($)
+    return joined
   })
 
   on('command.run', { command: 'jarvis' }, async $ => onJarvisCommand($))

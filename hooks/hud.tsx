@@ -35,7 +35,14 @@ export async function startHud($: EngineInterface): Promise<void> {
   // Something drawn mid-action before a reload is stale now.
   const p = await getPhase($)
   if (p === 'listening' || p === 'transcribing' || p === 'speaking') await setPhase($, 'idle')
-  void openHud($)
+  // In a terminal the surface is already there. The desktop app attaches its
+  // window after the session starts, so onSurfaceAttach opens it then.
+  void openHud($).catch(() => undefined)
+}
+
+/** A window (desktop, VS Code, phone) joined the session: show the HUD there. */
+export async function onSurfaceAttach($: EngineInterface): Promise<void> {
+  await openHud($).catch(() => undefined)
 }
 
 export async function onJarvisCommand($: EngineInterface) {
