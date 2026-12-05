@@ -47,7 +47,7 @@ export const register: Register = (on, options) => {
 
   on('session.attach', async ($, e, next) => {
     const joined = await next(e)
-    await onSurfaceAttach($)
+    await onSurfaceAttach($, e.surface)
     return joined
   })
 

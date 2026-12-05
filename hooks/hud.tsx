@@ -3,6 +3,7 @@ import type { EngineInterface, RenderInput } from 'claude-code'
 import type { Phase, SystemRow } from '../types'
 import { phaseStyle, reactorSvg, spaced } from './reactor'
 import { isAction, runAction } from './actions'
+import { jlog } from './log'
 import { clearError, getPhase, readHud, setPhase } from './state'
 
 export const PANE = 'jarvis'
@@ -26,23 +27,47 @@ const STATE_GLYPH: Record<SystemRow['state'], [string, string]> = {
   failed: ['✕', '#ff4d5e'],
 }
 
-export async function openHud($: EngineInterface): Promise<void> {
-  await $.ui.open({ id: PANE, title: TITLE, backgroundColor: BG })
+export async function openHud($: EngineInterface): Promise<boolean> {
+  const r = await $.ui.open({ id: PANE, title: TITLE, backgroundColor: BG })
+  return r.isPlaced
 }
+
+/** Opens the HUD, logging why it waits when it does. Never throws. */
+async function tryOpen($: EngineInterface, why: string): Promise<boolean> {
+  try {
+    const r = await $.ui.open({ id: PANE, title: TITLE, backgroundColor: BG })
+    await jlog($, `hud: open (${why}) ${r.isPlaced ? 'placed' : `waiting: ${r.reason}`}`)
+    return r.isPlaced
+  } catch (err) {
+    await jlog($, `hud: open (${why}) refused: ${err instanceof Error ? err.message : String(err)}`)
+    return false
+  }
+}
+
+export const OPEN_TRIES = 40
+export const OPEN_EVERY_MS = 500
 
 export async function startHud($: EngineInterface): Promise<void> {
   await $.command.register({ name: 'jarvis', description: 'Open the JARVIS HUD' })
   // Something drawn mid-action before a reload is stale now.
   const p = await getPhase($)
   if (p === 'listening' || p === 'transcribing' || p === 'speaking') await setPhase($, 'idle')
-  // In a terminal the surface is already there. The desktop app attaches its
-  // window after the session starts, so onSurfaceAttach opens it then.
-  void openHud($).catch(() => undefined)
+  // A terminal is there already; the desktop app attaches its window a little
+  // after the session starts. Keep trying for a while, then leave it to
+  // session.attach and /jarvis.
+  void (async () => {
+    for (let i = 0; i < OPEN_TRIES; i++) {
+      const surfaces = await $.session.surfaces().catch(() => [] as const)
+      if (surfaces.length > 0 && (await tryOpen($, `start, try ${i + 1}, on ${surfaces.join('+')}`))) return
+      await $.clock.sleep(OPEN_EVERY_MS)
+    }
+    await jlog($, 'hud: gave up opening at start; /jarvis opens it')
+  })().catch(() => undefined) // background work outlives a reload; it must never reject
 }
 
 /** A window (desktop, VS Code, phone) joined the session: show the HUD there. */
-export async function onSurfaceAttach($: EngineInterface): Promise<void> {
-  await openHud($).catch(() => undefined)
+export async function onSurfaceAttach($: EngineInterface, surface: string): Promise<void> {
+  await tryOpen($, `attach ${surface}`)
 }
 
 export async function onJarvisCommand($: EngineInterface) {
