@@ -35,8 +35,10 @@ export async function openHud($: EngineInterface): Promise<boolean> {
 /** Opens the HUD, logging why it waits when it does. Never throws. */
 async function tryOpen($: EngineInterface, why: string): Promise<boolean> {
   try {
-    const r = await $.ui.open({ id: PANE, title: TITLE, backgroundColor: BG })
-    await jlog($, `hud: open (${why}) ${r.isPlaced ? 'placed' : `waiting: ${r.reason}`}`)
+    // Unasked, the desktop app docks a pane out of sight; a widget floats
+    // over the chat where it is seen, and expands into the full HUD.
+    const r = await $.ui.open({ id: PANE, title: TITLE, backgroundColor: BG, placement: 'widget' })
+    await jlog($, `hud: open as widget (${why}) ${r.isPlaced ? 'placed' : `waiting: ${r.reason}`}`)
     return r.isPlaced
   } catch (err) {
     await jlog($, `hud: open (${why}) refused: ${err instanceof Error ? err.message : String(err)}`)
@@ -90,6 +92,25 @@ export async function renderHud($: EngineInterface, e: RenderInput) {
   const v = await readHud($)
   const { phase: p, status: detail, error: err, handsFree: wake, speakAll: speak, comms: c, systems: rows } = v
   const style = phaseStyle(p)
+
+  // The widget: a glance at the reactor and the one button that matters.
+  if ((e.props as { placement?: string }).placement === 'widget') {
+    return (
+      <Box flexDirection="column" alignItems="center" gap={1} padding={1} backgroundColor={BG}>
+        {'Svg' in table ? (
+          <table.Svg source={reactorSvg(p)} alt={`Arc reactor: ${style.label}`} width={96} height={96} isInteractive />
+        ) : (
+          <Text color={style.color} bold>
+            ◉
+          </Text>
+        )}
+        <Text color={style.color} bold mono>
+          {spaced(err ? 'fault' : style.label)}
+        </Text>
+        <Button key="talk" label={talkLabel(p)} hotkey="t" variant="primary" onPress={() => press($, p)} />
+      </Box>
+    )
+  }
 
   const reactor =
     'Svg' in table ? (

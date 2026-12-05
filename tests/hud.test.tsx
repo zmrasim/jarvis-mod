@@ -112,3 +112,13 @@ test('tool calls in the main loop show in SYSTEMS', async ($, on) => {
   expect(await ui.find({ type: 'Text', text: /Bash/ })).toBeDefined()
   await ui.unmount()
 })
+
+test('as a widget the HUD is a glance: reactor, status and Talk', async ($, on) => {
+  for (const surface of ['desktop', 'terminal'] as const) {
+    const ui = await $.ui.mount({ ...PANE, surface, props: { ...PANE.props, placement: 'widget', anchoredEdges: ['bottom', 'right'] } })
+    expect((await ui.find({ key: 'talk' }))?.props.label).toBe('Talk')
+    expect(await ui.find({ type: 'Text', text: /S T A N D I N G/ })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /C O M M S/ })).toBeUndefined()
+    await ui.unmount()
+  }
+})
