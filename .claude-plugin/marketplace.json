@@ -1,0 +1,5 @@
+{
+  "name": "jarvis-mod",
+  "owner": { "name": "zmrasim" },
+  "plugins": [{ "name": "jarvis", "source": "./" }]
+}

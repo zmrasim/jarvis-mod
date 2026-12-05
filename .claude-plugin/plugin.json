@@ -1,0 +1,44 @@
+{
+  "name": "jarvis",
+  "version": "0.1.0",
+  "description": "A voice-driven JARVIS assistant: HUD, ears, mouth, wake word, eyes and a second brain.",
+  "types": "./types/index.d.ts",
+  "userConfig": {
+    "voiceId": {
+      "type": "string",
+      "title": "ElevenLabs voice ID",
+      "description": "Overrides ELEVENLABS_VOICE_ID from .env.local.",
+      "default": ""
+    },
+    "envFile": {
+      "type": "string",
+      "title": "Extra env file",
+      "description": "Another dotenv file holding ELEVENLABS_API_KEY / ELEVENLABS_VOICE_ID (e.g. ~/.config/myapp/app.env), read after .env.local.",
+      "default": ""
+    },
+    "mic": {
+      "type": "string",
+      "title": "Microphone",
+      "description": "PipeWire/PulseAudio source name, or default.",
+      "default": "default"
+    },
+    "autoSend": {
+      "type": "boolean",
+      "title": "Auto-send transcripts",
+      "description": "Submit what you said as a prompt instead of leaving it in the prompt box.",
+      "default": true
+    },
+    "wakeThreshold": {
+      "type": "number",
+      "title": "Wake word threshold",
+      "description": "openWakeWord score (0-1) that counts as \"Hey Jarvis\".",
+      "default": 0.5
+    },
+    "vaultPath": {
+      "type": "string",
+      "title": "Obsidian vault path",
+      "description": "Folder of Markdown notes (an Obsidian vault or any folder) the Second Brain indexes, e.g. ~/Documents.",
+      "default": ""
+    }
+  }
+}

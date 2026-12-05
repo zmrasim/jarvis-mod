@@ -1,0 +1,404 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Second Brain</title>
+<style>
+  :root {
+    --bg: #03060a;
+    --panel: rgba(6, 14, 20, 0.88);
+    --line: rgba(25, 227, 255, 0.22);
+    --cyan: #19e3ff;
+    --text: #d8f6ff;
+    --dim: #5d8a94;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); overflow: hidden;
+    font: 14px/1.5 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  #graph { position: fixed; inset: 0; }
+  .scene-nav-info { display: none !important; }
+  .hud { position: fixed; z-index: 5; background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+    backdrop-filter: blur(6px); }
+  #top { top: 16px; left: 16px; width: min(360px, calc(100vw - 32px)); padding: 10px 12px; }
+  #title { font: 600 12px/1 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: 0.35em; color: var(--cyan); margin-bottom: 8px; }
+  #search { width: 100%; background: transparent; border: 1px solid var(--line); border-radius: 6px; color: var(--text);
+    padding: 7px 9px; font: inherit; outline: none; }
+  #search:focus { border-color: var(--cyan); }
+  #results { list-style: none; margin: 6px 0 0; padding: 0; max-height: 40vh; overflow: auto; }
+  #results li { padding: 5px 8px; border-radius: 5px; cursor: pointer; display: flex; gap: 8px; align-items: baseline; }
+  #results li:hover, #results li.active { background: rgba(25, 227, 255, 0.12); }
+  #results .path { color: var(--dim); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #results .none { color: var(--dim); cursor: default; }
+  #legend { left: 16px; bottom: 16px; padding: 8px 10px; max-height: 40vh; overflow: auto; max-width: min(320px, calc(100vw - 32px)); }
+  #legend button { all: unset; display: flex; align-items: center; gap: 8px; padding: 3px 6px; border-radius: 5px; cursor: pointer; width: 100%; box-sizing: border-box; }
+  #legend button:hover, #legend button.on { background: rgba(25, 227, 255, 0.12); }
+  #legend .sw { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+  #legend .n { color: var(--dim); margin-left: auto; font-size: 12px; }
+  #panel { top: 16px; right: 16px; bottom: 16px; width: min(460px, calc(100vw - 32px)); padding: 16px 18px; overflow: auto; display: none; }
+  #panel.open { display: block; }
+  #panel h1 { font-size: 20px; margin: 0 0 4px; }
+  #panel .where { color: var(--dim); font-size: 12px; margin-bottom: 12px; word-break: break-all; }
+  #panel .close { position: sticky; top: 0; float: right; all: unset; cursor: pointer; color: var(--dim); font-size: 18px; padding: 0 4px; }
+  #panel .fields { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 0 0 14px; padding: 10px 12px;
+    border: 1px solid var(--line); border-radius: 8px; font-size: 13px; }
+  #panel .fields dt { color: var(--dim); }
+  #panel .fields dd { margin: 0; word-break: break-word; }
+  #panel .chip { display: inline-block; border: 1px solid var(--line); border-radius: 999px; padding: 0 7px; margin: 0 4px 2px 0; }
+  #panel a { color: var(--cyan); }
+  #panel a.wl { text-decoration: none; border-bottom: 1px dashed var(--cyan); }
+  #panel pre { background: rgba(0,0,0,0.35); padding: 10px; border-radius: 6px; overflow: auto; }
+  #panel code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; }
+  #panel blockquote { border-left: 3px solid var(--line); margin: 0; padding-left: 12px; color: var(--dim); }
+  #panel img { max-width: 100%; }
+  #panel ul.kids { padding-left: 18px; }
+  #status { position: fixed; z-index: 5; right: 16px; bottom: 12px; color: var(--dim); font-size: 12px; }
+  @media (max-width: 700px) { #legend { display: none; } }
+</style>
+</head>
+<body>
+<div id="graph"></div>
+<div id="top" class="hud">
+  <div id="title">S E C O N D &nbsp; B R A I N</div>
+  <input id="search" type="search" placeholder="Search notes  ( / )" autocomplete="off" spellcheck="false">
+  <ul id="results"></ul>
+</div>
+<div id="legend" class="hud"></div>
+<aside id="panel" class="hud" aria-live="polite"></aside>
+<div id="status">loading…</div>
+
+<script type="module">
+import ForceGraph3D from 'https://esm.sh/3d-force-graph@1.80.1?deps=three@0.180.0';
+import * as THREE from 'https://esm.sh/three@0.180.0';
+import { marked } from 'https://esm.sh/marked@18.1.1';
+
+const PALETTE = ['#19e3ff', '#7c5cff', '#3dffb5', '#ffc54a', '#ff6b9a', '#4da3ff', '#b7ff4d', '#ff8c42',
+  '#c77dff', '#2ee6c8', '#ffd6a5', '#9bf6ff', '#f15bb5', '#00bbf9', '#fee440', '#a0c4ff'];
+const $ = sel => document.querySelector(sel);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const norm = s => String(s).toLowerCase().replace(/[-_\s]+/g, ' ').trim();
+
+// Raw HTML in notes is shown as text, never run.
+marked.use({ renderer: { html: token => esc(token.text ?? token.raw ?? '') } });
+
+let data = { nodes: [], links: [] };
+let byId = new Map();
+let regionColor = new Map();
+let highlight = null;
+let selected = null;
+let lastInteract = 0;
+let flying = false;
+
+const graph = new ForceGraph3D($('#graph'), { controlType: 'orbit' })
+  .backgroundColor('#03060a')
+  .showNavInfo(false)
+  .nodeId('id')
+  .nodeLabel(n => `<div style="font:12px system-ui;color:#d8f6ff;background:rgba(3,6,10,.85);padding:3px 7px;border-radius:4px;border:1px solid rgba(25,227,255,.3)">${esc(n.name)}${n.kind === 'folder' ? ' /' : ''}</div>`)
+  .nodeVal(n => (n.kind === 'folder' ? 3 : 1) + Math.sqrt(n.links || 0) * 1.6)
+  .nodeColor(n => {
+    const c = regionColor.get(n.region) || '#19e3ff';
+    if (highlight && n.region !== highlight) return 'rgba(60,80,90,0.25)';
+    return c;
+  })
+  .nodeOpacity(0.92)
+  .nodeResolution(14)
+  .linkColor(l => (l.kind === 'wiki' ? 'rgba(25,227,255,0.55)' : 'rgba(120,160,175,0.18)'))
+  .linkWidth(l => (l.kind === 'wiki' ? 0.6 : 0))
+  .linkOpacity(0.5)
+  .linkDirectionalParticles(l => (l.kind === 'wiki' ? 1 : 0))
+  .linkDirectionalParticleWidth(1.2)
+  .linkDirectionalParticleSpeed(0.004)
+  .enableNodeDrag(false)
+  .onNodeClick(n => openNode(n))
+  .onBackgroundClick(() => touch());
+
+// Size the canvas to the window (and keep it so).
+const fit = () => graph.width(window.innerWidth).height(window.innerHeight);
+fit();
+window.addEventListener('resize', fit);
+
+// Centre gravity: every node is pulled gently toward the origin, so the
+// graph settles into a ball instead of drifting into strands.
+function gravity(k) {
+  let nodes = [];
+  const force = alpha => {
+    for (const n of nodes) {
+      n.vx -= (n.x || 0) * k * alpha;
+      n.vy -= (n.y || 0) * k * alpha;
+      n.vz -= (n.z || 0) * k * alpha;
+    }
+  };
+  force.initialize = ns => { nodes = ns; };
+  return force;
+}
+graph.d3Force('gravity', gravity(0.06));
+graph.d3Force('charge').strength(-55);
+graph.d3Force('link').distance(l => (l.kind === 'folder' ? 22 : 34));
+
+// The shell, rings and dust live in one group scaled to the orb's size.
+const scene = graph.scene();
+const orb = new THREE.Group();
+const shell = new THREE.Mesh(
+  new THREE.IcosahedronGeometry(1, 3),
+  new THREE.MeshBasicMaterial({ color: 0x19e3ff, wireframe: true, transparent: true, opacity: 0.09 }),
+);
+orb.add(shell);
+const ringMat = new THREE.MeshBasicMaterial({ color: 0x19e3ff, transparent: true, opacity: 0.22, side: THREE.DoubleSide });
+const ring1 = new THREE.Mesh(new THREE.RingGeometry(1.18, 1.2, 192), ringMat);
+const ring2 = new THREE.Mesh(new THREE.RingGeometry(1.32, 1.335, 192), ringMat.clone());
+ring1.rotation.x = Math.PI / 2.4;
+ring2.rotation.x = Math.PI / 1.7;
+ring2.rotation.y = Math.PI / 5;
+ring2.material.opacity = 0.14;
+orb.add(ring1, ring2);
+{
+  const count = 1400, pos = new Float32Array(count * 3);
+  for (let i = 0; i < count; i++) {
+    const r = 1.4 + Math.random() * 2.6, t = Math.random() * Math.PI * 2, p = Math.acos(2 * Math.random() - 1);
+    pos.set([r * Math.sin(p) * Math.cos(t), r * Math.sin(p) * Math.sin(t), r * Math.cos(p)], i * 3);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  // Point size is in world units and ignores the group's scale.
+  orb.add(new THREE.Points(g, new THREE.PointsMaterial({ color: 0x7fdfff, size: 0.9, transparent: true, opacity: 0.5, sizeAttenuation: true })));
+}
+scene.add(orb);
+let orbRadius = 60;
+
+function sizeOrb() {
+  const d = data.nodes.map(n => Math.hypot(n.x || 0, n.y || 0, n.z || 0)).sort((a, b) => a - b);
+  if (!d.length) return;
+  const p95 = d[Math.min(d.length - 1, Math.floor(d.length * 0.95))];
+  orbRadius = Math.max(30, p95 * 1.08);
+  orb.scale.setScalar(orbRadius);
+}
+// Sized from our own frame loop (the engine's tick callbacks are not relied on).
+let fitted = false;
+let loadedAt = 0;
+function frameOrb(frame) {
+  if (frame % 20 === 0) sizeOrb();
+  // Frame the whole orb once it has settled, unless a #find already flew somewhere.
+  if (!fitted && loadedAt && performance.now() - loadedAt > 2500) {
+    fitted = true;
+    if (!selected) graph.cameraPosition({ x: 0, y: orbRadius * 0.5, z: orbRadius * 3.1 }, { x: 0, y: 0, z: 0 }, 1200);
+  }
+}
+
+// Idle camera orbit; any interaction pauses it for a while.
+const IDLE_MS = 9000;
+function touch() { lastInteract = performance.now(); }
+for (const ev of ['pointerdown', 'wheel', 'keydown', 'touchstart']) window.addEventListener(ev, touch, { passive: true });
+let angle = 0;
+let frame = 0;
+(function animate() {
+  requestAnimationFrame(animate);
+  frameOrb(++frame);
+  shell.rotation.y += 0.0007;
+  shell.rotation.x += 0.0002;
+  ring1.rotation.z += 0.0009;
+  ring2.rotation.z -= 0.0006;
+  const idle = performance.now() - lastInteract > IDLE_MS;
+  if (idle && !flying && !selected) {
+    const cam = graph.camera();
+    const r = Math.hypot(cam.position.x, cam.position.z) || orbRadius * 3;
+    angle = Math.atan2(cam.position.z, cam.position.x) + 0.0016;
+    cam.position.x = r * Math.cos(angle);
+    cam.position.z = r * Math.sin(angle);
+    cam.lookAt(0, 0, 0);
+  }
+})();
+
+function flyTo(n, ms = 1400) {
+  if (!n) return;
+  flying = true;
+  touch();
+  const dist = 70 + Math.sqrt(n.links || 0) * 6;
+  const len = Math.hypot(n.x || 0, n.y || 0, n.z || 0) || 1;
+  const k = 1 + dist / len;
+  graph.cameraPosition({ x: (n.x || 0) * k, y: (n.y || 0) * k, z: (n.z || 0) * k }, n, ms);
+  setTimeout(() => { flying = false; }, ms + 50);
+}
+
+// Wikilinks become in-page links to their node; unresolved ones stay text.
+function linkify(body, links) {
+  return body.replace(/!?\[\[([^\]|#^]+)(#[^\]|]*)?(?:\|([^\]]*))?\]\]/g, (_, target, heading, alias) => {
+    const label = (alias || target + (heading || '')).replace(/[[\]]/g, '');
+    const id = links[target.trim()];
+    return id === undefined ? label : `[${label}](#node-${id})`;
+  });
+}
+
+function fieldValue(v) {
+  if (Array.isArray(v)) return v.map(x => `<span class="chip">${esc(x)}</span>`).join('');
+  return esc(v);
+}
+
+function closeButton() {
+  return '<button class="close" title="Close (Esc)" aria-label="Close">×</button>';
+}
+
+async function openNode(n, fly = true) {
+  if (!n) return;
+  selected = n;
+  if (fly) flyTo(n);
+  const panel = $('#panel');
+  panel.classList.add('open');
+  if (n.kind === 'folder') {
+    const kids = data.links
+      .filter(l => l.kind === 'folder' && idOf(l.target) === n.id)
+      .map(l => byId.get(idOf(l.source)))
+      .filter(Boolean)
+      .sort((a, b) => (a.kind === b.kind ? a.name.localeCompare(b.name) : a.kind === 'folder' ? -1 : 1));
+    panel.innerHTML = `${closeButton()}<h1>${esc(n.name)} /</h1><div class="where">${esc(n.path || 'vault root')} · ${kids.length} item${kids.length === 1 ? '' : 's'}</div>
+      <ul class="kids">${kids.map(k => `<li><a href="#node-${k.id}" class="wl">${esc(k.name)}${k.kind === 'folder' ? ' /' : ''}</a></li>`).join('') || '<li>empty</li>'}</ul>`;
+    return wirePanel();
+  }
+  panel.innerHTML = `${closeButton()}<h1>${esc(n.name)}</h1><div class="where">${esc(n.path)}</div><div>loading…</div>`;
+  wirePanel();
+  try {
+    const res = await fetch(`note?id=${n.id}`);
+    if (!res.ok) throw new Error(`${res.status}`);
+    const note = await res.json();
+    if (selected !== n) return;
+    const fm = Object.entries(note.frontmatter || {});
+    const fields = fm.length ? `<dl class="fields">${fm.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${fieldValue(v)}</dd>`).join('')}</dl>` : '';
+    panel.innerHTML = `${closeButton()}<h1>${esc(note.title)}</h1><div class="where">${esc(note.path)}</div>${fields}<div class="md">${marked.parse(linkify(note.body, note.links || {}))}</div>`;
+    wirePanel();
+  } catch (err) {
+    panel.innerHTML = `${closeButton()}<h1>${esc(n.name)}</h1><div class="where">Could not load this note (${esc(err.message)}).</div>`;
+    wirePanel();
+  }
+}
+
+function wirePanel() {
+  const panel = $('#panel');
+  panel.querySelector('.close')?.addEventListener('click', clearAll);
+  for (const a of panel.querySelectorAll('a[href]')) {
+    const href = a.getAttribute('href') || '';
+    const m = /^#node-(\d+)$/.exec(href);
+    if (m) {
+      a.classList.add('wl');
+      a.addEventListener('click', ev => { ev.preventDefault(); openNode(byId.get(Number(m[1]))); });
+    } else if (/^(https?:|mailto:)/i.test(href)) {
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+    } else {
+      a.removeAttribute('href');
+    }
+  }
+}
+
+function idOf(x) { return typeof x === 'object' && x ? x.id : x; }
+
+function clearAll() {
+  selected = null;
+  highlight = null;
+  $('#panel').classList.remove('open');
+  for (const b of document.querySelectorAll('#legend button')) b.classList.remove('on');
+  graph.nodeColor(graph.nodeColor());
+}
+
+// Search: hyphens, underscores and spaces count as the same.
+function score(n, q) {
+  const name = norm(n.name), path = norm(n.path || '');
+  let s = 0;
+  if (name === q) s = 100;
+  else if (name.startsWith(q)) s = 80;
+  else if (name.includes(q)) s = 60;
+  else if (path.includes(q)) s = 40;
+  else if (q.split(' ').every(w => name.includes(w) || path.includes(w))) s = 30;
+  if (!s) return 0;
+  return s + (n.kind === 'note' ? 5 : 0) + Math.min(5, (n.links || 0) / 4);
+}
+function matches(query) {
+  const q = norm(query);
+  if (!q) return [];
+  return data.nodes.map(n => [n, score(n, q)]).filter(([, s]) => s > 0).sort((a, b) => b[1] - a[1]).map(([n]) => n);
+}
+
+let active = 0;
+function renderResults() {
+  const list = $('#results');
+  const q = $('#search').value;
+  if (!norm(q)) { list.innerHTML = ''; return; }
+  const found = matches(q).slice(0, 12);
+  active = Math.min(active, Math.max(0, found.length - 1));
+  list.innerHTML = found.length
+    ? found.map((n, i) => `<li data-id="${n.id}" class="${i === active ? 'active' : ''}"><span>${esc(n.name)}${n.kind === 'folder' ? ' /' : ''}</span><span class="path">${esc(n.path || '')}</span></li>`).join('')
+    : '<li class="none">no matches</li>';
+  for (const li of list.querySelectorAll('li[data-id]')) li.addEventListener('click', () => pick(byId.get(Number(li.dataset.id))));
+}
+function pick(n) {
+  if (!n) return;
+  $('#search').value = '';
+  $('#results').innerHTML = '';
+  $('#search').blur();
+  openNode(n);
+}
+$('#search').addEventListener('input', () => { active = 0; renderResults(); });
+$('#search').addEventListener('keydown', ev => {
+  const found = matches($('#search').value);
+  if (ev.key === 'ArrowDown') { active = Math.min(active + 1, found.length - 1); renderResults(); ev.preventDefault(); }
+  if (ev.key === 'ArrowUp') { active = Math.max(active - 1, 0); renderResults(); ev.preventDefault(); }
+  if (ev.key === 'Enter') pick(found[active]);
+});
+
+window.addEventListener('keydown', ev => {
+  const typing = document.activeElement === $('#search');
+  if (ev.key === '/' && !typing) { ev.preventDefault(); $('#search').focus(); }
+  if (ev.key === 'Escape') {
+    if (typing && $('#search').value) { $('#search').value = ''; renderResults(); return; }
+    $('#search').blur();
+    clearAll();
+  }
+});
+
+function renderLegend() {
+  const counts = new Map();
+  for (const n of data.nodes) counts.set(n.region, (counts.get(n.region) || 0) + 1);
+  const regions = [...counts.keys()].sort((a, b) => counts.get(b) - counts.get(a));
+  $('#legend').innerHTML = regions.map(r => `<button data-r="${esc(r)}"><span class="sw" style="background:${regionColor.get(r)}"></span><span>${esc(r)}</span><span class="n">${counts.get(r)}</span></button>`).join('');
+  for (const b of document.querySelectorAll('#legend button')) {
+    b.addEventListener('click', () => {
+      const r = b.dataset.r;
+      highlight = highlight === r ? null : r;
+      for (const x of document.querySelectorAll('#legend button')) x.classList.toggle('on', x.dataset.r === highlight);
+      graph.nodeColor(graph.nodeColor());
+    });
+  }
+}
+
+function findFromHash() {
+  const m = /[#&]find=([^&]*)/.exec(location.hash);
+  if (!m) return;
+  const topic = decodeURIComponent(m[1].replace(/\+/g, ' '));
+  const best = matches(topic)[0];
+  if (best) openNode(best);
+  else {
+    $('#search').value = topic;
+    renderResults();
+  }
+}
+window.addEventListener('hashchange', findFromHash);
+
+(async () => {
+  const res = await fetch('graph.json');
+  data = await res.json();
+  byId = new Map(data.nodes.map(n => [n.id, n]));
+  const regions = [...new Set(data.nodes.map(n => n.region))].sort();
+  regions.forEach((r, i) => regionColor.set(r, PALETTE[i % PALETTE.length]));
+  document.title = `Second Brain · ${data.vault || 'vault'}`;
+  const notes = data.nodes.filter(n => n.kind === 'note').length;
+  $('#status').textContent = `${notes} notes · ${data.links.filter(l => l.kind === 'wiki').length} links`;
+  renderLegend();
+  graph.graphData(data);
+  graph.cameraPosition({ x: 0, y: 40, z: 320 });
+  loadedAt = performance.now();
+  if (/[#&]find=/.test(location.hash)) {
+    // Let the ball settle a little before flying in.
+    setTimeout(findFromHash, 1800);
+  }
+})().catch(err => { $('#status').textContent = `Could not load the vault: ${err.message}`; });
+</script>
+</body>
+</html>
