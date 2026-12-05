@@ -6,7 +6,7 @@ import { homeDir } from './env'
 import { jlog } from './log'
 import { currentLine, hush } from './mouth'
 import { killGroupArgv } from './proc'
-import { fail, getHandsFree, getPhase, setHandsFree, setPhase } from './state'
+import { fail, getHandsFree, getPhase, savePrefs, setHandsFree, setPhase } from './state'
 
 export type WakeEvent =
   | { kind: 'ready' }
@@ -82,6 +82,7 @@ export async function startWake($: EngineInterface): Promise<void> {
   if (await getHandsFree($)) await startListener($)
 }
 
+/** The person's own toggle: what it ends up as is remembered for next time. */
 export async function toggleHandsFree($: EngineInterface): Promise<void> {
   if (await getHandsFree($)) {
     await setHandsFree($, false)
@@ -89,6 +90,7 @@ export async function toggleHandsFree($: EngineInterface): Promise<void> {
   } else {
     await startListener($)
   }
+  await savePrefs($)
 }
 
 async function stopListener($: EngineInterface): Promise<void> {

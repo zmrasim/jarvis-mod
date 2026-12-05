@@ -112,3 +112,26 @@ export async function firstBoot($: EngineInterface): Promise<boolean> {
   await update($, booted, () => true)
   return true
 }
+
+/** The HUD switches that carry over between sessions. */
+export type Prefs = { handsFree: boolean; speakAll: boolean }
+export const PREFS_KEY = 'prefs'
+
+export function parsePrefs(raw: unknown): Prefs {
+  const o = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
+  return { handsFree: o.handsFree === true, speakAll: o.speakAll === true }
+}
+
+/** Saves the switches as the person left them (called only on their own toggles). */
+export async function savePrefs($: EngineInterface): Promise<void> {
+  const prefs: Prefs = { handsFree: await read($, handsFree), speakAll: await read($, speakAll) }
+  // A failed save must never break the switch itself.
+  await $.store.set(PREFS_KEY, prefs).catch(() => undefined)
+}
+
+/** At a session's first start: the switches come back as they were last left. */
+export async function restorePrefs($: EngineInterface): Promise<void> {
+  const prefs = parsePrefs(await $.store.get(PREFS_KEY).catch(() => undefined))
+  await update($, handsFree, () => prefs.handsFree)
+  await update($, speakAll, () => prefs.speakAll)
+}

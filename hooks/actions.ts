@@ -3,7 +3,7 @@ import type { EngineInterface } from 'claude-code'
 import { openBrain } from './brain'
 import { toggleTalk } from './ears'
 import { hush } from './mouth'
-import { getPhase, toggleSpeakAll } from './state'
+import { getPhase, savePrefs, toggleSpeakAll } from './state'
 import { startListener, toggleHandsFree } from './wake'
 
 /** Everything a HUD button, hotkey or Retry can ask for. */
@@ -36,6 +36,7 @@ export async function runAction($: EngineInterface, name: ActionName): Promise<v
       return
     case 'speakAll':
       await toggleSpeakAll($)
+      await savePrefs($)
       return
   }
 }

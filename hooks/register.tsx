@@ -2,7 +2,7 @@ import type { Register } from 'claude-code'
 
 import { runAction } from './actions'
 import { playChime, shouldChimeDone } from './chimes'
-import { firstBoot } from './state'
+import { firstBoot, restorePrefs } from './state'
 import { configureBrain, openBrain, startBrain } from './brain'
 import { configureEars, onPromptSubmit, startEars } from './ears'
 import { configureEnv, rememberCwd } from './env'
@@ -32,7 +32,10 @@ export const register: Register = (on, options) => {
 
   on('session.start', async ($, e, next) => {
     rememberCwd(e.cwd)
-    if (await firstBoot($)) await playChime($, 'boot')
+    if (await firstBoot($)) {
+      await restorePrefs($) // before startWake, which starts the listener when hands-free is on
+      await playChime($, 'boot')
+    }
     await startEars($)
     await startSystems($)
     await startHud($)
